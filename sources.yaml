@@ -399,6 +399,7 @@ sources:
     vendor: Broadcom / Spring
     type: feed
     url: https://spring.io/security.atom
+    page: https://spring.io/security   # human-readable list, linked as "view all" in alerts
 
   - id: apache-struts
     name: Apache Struts security bulletins

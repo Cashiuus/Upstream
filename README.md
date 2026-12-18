@@ -11,7 +11,7 @@ Upstream watches vendor security sources directly (feeds, JSON APIs, and advisor
    - `html`: CVE IDs, matching links, or a content hash from a page.
 3. **Diff** the items against the SQLite state in `data/state.db`.
    - The first time a source is checked it is *baselined*: existing items are recorded and nothing is alerted.
-4. **Notify** with one digest per run, grouped by vendor, sent to every enabled channel (console, JSONL log, Slack/Teams/Discord/generic webhook, email).
+4. **Notify** with one digest per run, grouped by vendor, sent to every enabled channel (console, JSONL log, Slack/Teams/Discord/generic webhook, email). In chat, a source with more than 5 new items shows only counts by severity (e.g. "50 new · 2 critical, 6 high, 38 medium, 4 low"), the critical and high items, and a "view all" link if the source sets `page:`. Severity is read from the vendor's own title or summary, never guessed. The console log and email still list every item.
 5. **Health alerts.** You get an alert when either of these happens:
    - A source fails `failure_threshold` runs in a row (default 3).
    - A source suddenly extracts fewer than `min_items` items, which usually means the vendor redesigned the page.
@@ -164,7 +164,9 @@ When `briefs.enabled` is on and the `ANTHROPIC_API_KEY` secret is set, Upstream 
 - **Per-vendor cooldown** (`vendor_cooldown_hours`, default 12). A vendor that got a brief recently gets no new one, so a rollup that arrives across two runs still gets one brief.
 - **Some sources never get a brief.** CISA KEV (an intel source, not a vendor update) never triggers one, and neither does any source marked `brief: false`.
 - **Hard daily limit** (`daily_limit`, default 5) of API calls per rolling 24 hours. Failed calls count too. Anything over the limit gets a short Slack/Teams note with the exact command to generate the brief by hand.
-- **Failures don't affect alerts.** Alerts are always sent first. If a brief fails, you get a "brief unavailable" note with the retry command.
+- **Large batches are summarised.** The model is given the most severe items first and the batch counts. It opens with "This release fixes N CVEs: x critical, y high…", covers only the critical items (and the most dangerous high ones) in full, and sums up the rest in one line.
+- **Failures don't affect alerts.** Alerts are always sent first. If a brief fails, you get a one-line "No brief" note with the retry command. The reason goes to the run log, not the chat.
+- **Errors never appear in a brief.** If the model can't read the advisories, it answers `BRIEF_UNAVAILABLE` and nothing is posted. Output that doesn't start with a brief title, or that talks about tool limits or pages it couldn't open, is also rejected as a failure.
 - **Brief text goes to Slack/Teams only.** It never appears in the Action logs or on the state branch, which are public in a public repo.
   - `status/last-run.json` records only which vendors were briefed and the estimated cost.
   - Environment notes come from the optional `UPSTREAM_ENV_NOTES` secret.

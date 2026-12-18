@@ -6,16 +6,53 @@ import json
 import logging
 import smtplib
 from collections import defaultdict
+from dataclasses import dataclass
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
 import requests
 
+from . import severity as sev
 from .models import Finding, HealthEvent
 from .store import now
 
 log = logging.getLogger(__name__)
+
+
+LIST_ALL_UP_TO = 5   # groups this small are listed in full
+MAX_LISTED = 8       # bigger groups: list at most this many critical/high items
+
+
+@dataclass
+class GroupView:
+    """What a chat message shows for one source: a headline, a few items, the rest as a count."""
+    count: int
+    headline: str        # "50 new · 2 critical, 6 high, 38 medium, 4 low"
+    listed: list[Finding]
+    rest: str            # "...and 42 more (38 medium, 4 low)", or ""
+    page: str            # where to see them all (source's `page:` option), or ""
+
+
+def summarize(fs: list[Finding]) -> GroupView:
+    ordered = sev.by_severity(fs)
+    phrase = sev.count_phrase(sev.counts(fs))
+    headline = f"{len(fs)} new" + (f" \u00b7 {phrase}" if phrase else "")
+    page = fs[0].source.options.get("page", "") if fs else ""
+    if len(fs) <= LIST_ALL_UP_TO:
+        return GroupView(len(fs), headline, ordered, "", "")
+    if phrase:
+        listed = [f for f in ordered if sev.of(f) in ("critical", "high")][:MAX_LISTED]
+    else:
+        listed = ordered[:LIST_ALL_UP_TO]
+    rest_fs = ordered[len(listed):]
+    rest = ""
+    if rest_fs:
+        rest = f"...and {len(rest_fs)} more"
+        rp = sev.count_phrase(sev.counts(rest_fs))
+        if rp:
+            rest += f" ({rp})"
+    return GroupView(len(fs), headline, listed, rest, page)
 
 
 class Digest:
@@ -42,17 +79,17 @@ class Digest:
             g[f"{f.source.vendor} - {f.source.name}"].append(f)
         return dict(sorted(g.items()))
 
-    def markdown(self, max_per_source: int = 25) -> str:
+    def markdown(self) -> str:
         lines = []
         for header, fs in self.grouped().items():
-            lines.append(f"**{header}**")
-            for f in fs[:max_per_source]:
+            v = summarize(fs)
+            lines.append(f"**{header}** ({v.headline})")
+            for f in v.listed:
                 it = f.item
                 title = f"[{it.title}]({it.link})" if it.link else it.title
-                date = f" ({it.published})" if it.published else ""
-                lines.append(f"- {title}{date}")
-            if len(fs) > max_per_source:
-                lines.append(f"- ...and {len(fs) - max_per_source} more")
+                lines.append(f"- {title}")
+            if v.rest:
+                lines.append(f"- {v.rest}" + (f" - [view all]({v.page})" if v.page else ""))
             lines.append("")
         if self.health:
             lines.append("**Source health**")
@@ -116,7 +153,7 @@ SLACK_SECTION_LIMIT = 2900  # Slack caps a section's text at 3000 chars
 SLACK_MAX_BLOCKS = 48       # and a message at 50 blocks
 
 
-def slack_payload(d: Digest, max_per_source: int = 30) -> dict[str, Any]:
+def slack_payload(d: Digest) -> dict[str, Any]:
     """Build a Slack Block Kit message: header, one section per vendor/source, health."""
     blocks: list[dict[str, Any]] = [
         {"type": "header", "text": {"type": "plain_text", "text": d.subject[:150]}},
@@ -133,13 +170,15 @@ def slack_payload(d: Digest, max_per_source: int = 30) -> dict[str, Any]:
             blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": chunk}})
 
     for header, fs in d.grouped().items():
-        lines = [f"*{_slack_escape(header)}*  ({len(fs)} new)"]
-        for f in fs[:max_per_source]:
-            it = f.item
-            date = f"  _{_slack_escape(it.published)}_" if it.published else ""
-            lines.append(f"• {_slack_link(it.link, it.title[:250])}{date}")
-        if len(fs) > max_per_source:
-            lines.append(f"• _...and {len(fs) - max_per_source} more_")
+        v = summarize(fs)
+        lines = [f"*{_slack_escape(header)}*  ({_slack_escape(v.headline)})"]
+        for f in v.listed:
+            lines.append(f"\u2022 {_slack_link(f.item.link, f.item.title[:250])}")
+        if v.rest:
+            more = _slack_escape(v.rest)
+            if v.page:
+                more += f" \u00b7 {_slack_link(v.page, 'view all')}"
+            lines.append(f"\u2022 _{more}_")
         add_section(lines)
 
     if d.health:
@@ -168,7 +207,7 @@ def _teams_text(text: str) -> str:
     return text.replace("[", "(").replace("]", ")")
 
 
-def teams_payload(d: Digest, max_per_source: int = 30) -> dict[str, Any]:
+def teams_payload(d: Digest) -> dict[str, Any]:
     """Adaptive Card for the Teams Workflows template
     "Post to a channel when a webhook request is received"."""
     body: list[dict[str, Any]] = [
@@ -176,16 +215,19 @@ def teams_payload(d: Digest, max_per_source: int = 30) -> dict[str, Any]:
     ]
     blocks: list[dict[str, Any]] = []
     for header, fs in d.grouped().items():
+        v = summarize(fs)
         lines = []
-        for f in fs[:max_per_source]:
+        for f in v.listed:
             it = f.item
             title = _teams_text(it.title[:250])
-            entry = f"[{title}]({it.link})" if it.link and " " not in it.link else title
-            lines.append(f"- {entry}" + (f" ({it.published})" if it.published else ""))
-        if len(fs) > max_per_source:
-            lines.append(f"- ...and {len(fs) - max_per_source} more")
+            lines.append("- " + (f"[{title}]({it.link})" if it.link and " " not in it.link else title))
+        if v.rest:
+            more = _teams_text(v.rest)
+            if v.page and " " not in v.page:
+                more += f" \u00b7 [view all]({v.page})"
+            lines.append(f"- _{more}_")
         blocks.append({"type": "Container", "separator": True, "spacing": "Medium", "items": [
-            {"type": "TextBlock", "text": f"**{_teams_text(header)}** ({len(fs)} new)", "wrap": True},
+            {"type": "TextBlock", "text": f"**{_teams_text(header)}** ({_teams_text(v.headline)})", "wrap": True},
             {"type": "TextBlock", "text": "\n".join(lines), "wrap": True},
         ]})
     if d.health:

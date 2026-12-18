@@ -111,7 +111,7 @@ def test_daily_limit_cooldown_and_failures(tmp_path, monkeypatch):
     assert [g["vendor"] for g in s1.generated] == ["V1", "V2", "V3", "V4"]
     assert list(s1.failed) == ["Bad"]                               # failure still used a slot
     assert s1.skipped_limit == ["V5", "V6"]                         # 5 calls max
-    assert "Brief limit reached" in sent and "Brief unavailable: Bad" in sent
+    assert "Brief limit reached" in sent and "No brief: Bad" in sent
 
     s2 = B.run_auto(settings, store, [f(src("x", "V1"), 9), f(src("y", "V9"), 9)], [], generator=gen)
     assert s2.skipped_cooldown == ["V1"]                            # briefed < 12h ago

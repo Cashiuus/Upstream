@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import severity as sev
 from .models import Finding
 
 log = logging.getLogger(__name__)
@@ -30,8 +31,9 @@ log = logging.getLogger(__name__)
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "advisory-brief.md"
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
-MAX_URLS = 15     # links handed to the model per brief
-MAX_TITLES = 40   # item titles listed per brief
+MAX_URLS = 8      # links handed to the model per brief (most severe first)
+MAX_TITLES = 25   # item titles listed per brief (most severe first)
+FETCH_BUDGET = 15  # web_fetch uses per brief: the URLs above plus NVD/KEV lookups
 MAX_RESUMES = 5   # pause_turn continuations
 
 # USD per million tokens (input, output) - used only for the cost estimate.
@@ -45,7 +47,34 @@ WEB_SEARCH_USD = 0.01  # per search
 
 
 class BriefError(Exception):
-    pass
+    def __init__(self, msg: str, cost_usd: float = 0.0):
+        super().__init__(msg)
+        self.cost_usd = cost_usd
+
+
+UNAVAILABLE = "BRIEF_UNAVAILABLE"
+# Phrases that mean the model is reporting a problem rather than briefing. A brief
+# containing them is treated as a failure and never posted.
+_ERROR_SIGNS = re.compile(
+    r"BRIEF_UNAVAILABLE|tool[ _-]?(use|usage)[ _-]?limit|max_uses|max uses|"
+    r"(unable|not able|couldn't|could not|cannot|can't) (?:to )?(open|access|fetch|retrieve|read|load) "
+    r"(the |any |all )?(advisor|page|url|link|source)",
+    re.I)
+
+
+def check_brief(text: str) -> str | None:
+    """Why `text` isn't a postable brief, or None if it is."""
+    if not text:
+        return "model returned no text"
+    m = re.search(rf"{UNAVAILABLE}:?\s*(.*)", text)
+    if m:
+        return f"model could not write the brief: {m.group(1).strip()[:200] or 'no reason given'}"
+    if not re.match(r"\*\*\[\s*P[1-4]", text):
+        return "output does not start with a brief title line"
+    m = _ERROR_SIGNS.search(text)
+    if m:
+        return f"brief reports a research problem ({m.group(0)!r}); not posted"
+    return None
 
 
 @dataclass
@@ -54,6 +83,7 @@ class BriefRequest:
     urls: list[str]
     titles: list[str]
     item_count: int = 0
+    batch: str = ""  # "50 new advisories covering 50 CVEs: 2 critical, ..."
 
 
 @dataclass
@@ -88,12 +118,15 @@ def plan(findings: list[Finding]) -> list[BriefRequest]:
         per_source: OrderedDict[str, list[Finding]] = OrderedDict()
         for f in fs:
             per_source.setdefault(f.source.id, []).append(f)
-        ordered = [f for group in sorted(per_source.values(), key=len) for f in group]
+        # Within that, most severe first, so a big batch's fetch budget goes on what matters.
+        ordered = sev.by_severity(f for group in sorted(per_source.values(), key=len) for f in group)
         urls = list(OrderedDict.fromkeys(f.item.link for f in ordered if f.item.link))[:MAX_URLS]
         titles = [f.item.title for f in ordered[:MAX_TITLES]]
         if len(ordered) > MAX_TITLES:
-            titles.append(f"...and {len(ordered) - MAX_TITLES} more items")
-        reqs.append(BriefRequest(vendor=vendor, urls=urls, titles=titles, item_count=len(fs)))
+            rest = sev.count_phrase(sev.counts(ordered[MAX_TITLES:]))
+            titles.append(f"...and {len(ordered) - MAX_TITLES} more items" + (f" ({rest})" if rest else ""))
+        reqs.append(BriefRequest(vendor=vendor, urls=urls, titles=titles, item_count=len(fs),
+                                 batch=sev.batch_line(fs) if len(fs) > 1 else ""))
     return reqs
 
 
@@ -117,6 +150,7 @@ def build_prompt(req: BriefRequest, env_notes: str = "", template: str | None = 
     t = template if template is not None else load_template()
     t = _fill(t, "advisory_urls", "\n".join(req.urls))
     t = _fill(t, "new_items", "\n".join(f"- {x}" for x in req.titles))
+    t = _fill(t, "batch_summary", req.batch)
     t = _fill(t, "environment_notes", env_notes.strip())
     return t
 
@@ -133,7 +167,7 @@ def generate(req: BriefRequest, *, model: str = DEFAULT_MODEL, effort: str = DEF
         client = anthropic.Anthropic(timeout=600, max_retries=2)
 
     tools = [
-        {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": 10},
+        {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": FETCH_BUDGET},
         {"type": "web_search_20260318", "name": "web_search", "max_uses": 5},
     ]
     messages: list[dict[str, Any]] = [{"role": "user", "content": build_prompt(req, env_notes)}]
@@ -178,16 +212,21 @@ def generate(req: BriefRequest, *, model: str = DEFAULT_MODEL, effort: str = DEF
 
     if resp.stop_reason == "refusal":
         cat = getattr(getattr(resp, "stop_details", None), "category", None)
-        raise BriefError(f"model declined the request (category: {cat})")
+        raise BriefError(f"model declined the request (category: {cat})", result.cost_usd)
     if resp.stop_reason == "max_tokens":
-        raise BriefError("brief was cut off (max_tokens)")
+        raise BriefError("brief was cut off (max_tokens)", result.cost_usd)
 
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
-    start = text.find("**[")  # drop any preamble before the brief's title line
-    if start > 0:
+    start = text.find("**[")  # drop any preamble before the brief's title line...
+    preamble = text[:start] if start > 0 else ""
+    if preamble and UNAVAILABLE not in preamble:
         text = text[start:]
-    if not text:
-        raise BriefError("model returned no text")
+    # ...but a preamble that reports a research problem means the brief is unreliable
+    problem = check_brief(text) or (f"model reported a research problem before the brief "
+                                    f"({m.group(0)!r}); not posted"
+                                    if (m := _ERROR_SIGNS.search(preamble)) else None)
+    if problem:
+        raise BriefError(problem, result.cost_usd)
     result.text = text
     result.model = getattr(resp, "model", model) or model
     return result
@@ -265,18 +304,20 @@ def run_auto(settings: dict[str, Any], store, findings: list[Finding], channels:
         try:
             return generator(req, model=model, effort=effort, env_notes=env_notes), None
         except Exception as exc:  # any failure: alert already went out, just report it
-            return None, f"{type(exc).__name__}: {exc}"[:300]
+            return None, exc
 
     with ThreadPoolExecutor(max_workers=max(1, len(todo))) as pool:
         outcomes = list(pool.map(lambda t: work(t[1]), todo))
 
     for (bid, req), (res, err) in zip(todo, outcomes):
-        if err:
-            store.finish_brief(bid, "failed", err)
-            summary.failed[req.vendor] = err
-            log.error("brief for %s failed: %s", req.vendor, err)
-            send_text(channels, f"Brief unavailable: {req.vendor}",
-                      f"Generating the remediation brief failed ({err}).\n"
+        if err is not None:
+            detail = f"{type(err).__name__}: {err}"[:300]
+            store.finish_brief(bid, "failed", detail, getattr(err, "cost_usd", None))
+            summary.failed[req.vendor] = detail
+            # the reason goes to the run log only; the chat gets a one-line notice
+            log.error("brief for %s failed: %s", req.vendor, detail)
+            send_text(channels, f"No brief: {req.vendor}",
+                      f"An automatic brief couldn't be produced this run; the alert above still stands. "
                       f"To retry by hand: `{manual_command(req)}`")
             continue
         store.finish_brief(bid, "generated", f"{res.model}", res.cost_usd)
