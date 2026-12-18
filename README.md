@@ -143,6 +143,16 @@ These portals are JavaScript applications, sit behind bot protection, or need au
 - HPE Aruba: also 403.
 - ManageEngine
 
+## Turning an alert into a remediation brief
+
+[`prompts/advisory-brief.md`](prompts/advisory-brief.md) is a prompt for an AI model that can browse the web. Give it an advisory link from an alert and it writes a short brief for the remediation team, covering:
+- what's affected, and the fixed versions
+- how serious the issue is and whether it's being exploited
+- a P1–P4 priority with a patch deadline
+- how to fix it, interim workarounds, and how to check whether you're affected
+
+Keep any notes about your own environment in a private copy.
+
 ## Adding a source
 
 1. Add an entry to `sources.yaml` (the header of that file documents the options).
