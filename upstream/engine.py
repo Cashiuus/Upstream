@@ -47,6 +47,7 @@ class Config:
     failure_threshold: int = 3
     timeout: int = 30
     workers: int = 8
+    briefs: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def load(cls, sources_path: str | Path, config_path: str | Path | None) -> "Config":
@@ -66,6 +67,7 @@ class Config:
             failure_threshold=int(settings.get("failure_threshold", 3)),
             timeout=int(settings.get("timeout", 30)),
             workers=int(settings.get("workers", 8)),
+            briefs=settings.get("briefs") or {},
         )
 
 
@@ -153,6 +155,7 @@ class RunReport:
     findings: list[Finding] = field(default_factory=list)
     health: list[HealthEvent] = field(default_factory=list)
     notify_errors: list[str] = field(default_factory=list)
+    briefs: Any = None  # brief.BriefSummary when briefs ran
 
 
 def run(cfg: Config, only: list[str] | None = None, force: bool = False,
@@ -237,6 +240,16 @@ def run(cfg: Config, only: list[str] | None = None, force: bool = False,
             for h in report.health:
                 if h.kind == "failing":
                     store.update_state(h.source.id, failing_notified=1)
+
+        # Briefs only after the alert itself was delivered: if delivery failed, the
+        # findings are re-sent next run and would otherwise be briefed twice.
+        if notify and not report.notify_errors and report.findings and cfg.briefs.get("enabled"):
+            from .brief import BriefSummary, run_auto
+            try:
+                report.briefs = run_auto(cfg.briefs, store, report.findings, cfg.channels)
+            except Exception as exc:  # never let briefing break monitoring
+                log.exception("brief generation crashed")
+                report.briefs = BriefSummary(disabled_reason=f"crashed: {type(exc).__name__}: {exc}"[:300])
     finally:
         store.close()
     return report

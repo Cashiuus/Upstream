@@ -7,6 +7,14 @@ failure_threshold: 3   # consecutive failed runs before a "source failing" alert
 timeout: 30            # seconds per HTTP request
 workers: 8             # sources fetched in parallel
 
+briefs:                # automatic remediation briefs via the Claude API (needs ANTHROPIC_API_KEY)
+  enabled: false
+  daily_limit: 5
+  vendor_cooldown_hours: 12
+  model: claude-opus-5-5
+  effort: medium
+  env_notes: ${UPSTREAM_ENV_NOTES}
+
 channels:
   - type: console
 

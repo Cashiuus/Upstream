@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS source_state (
     last_error           TEXT,
     last_item_count      INTEGER
 );
+-- Automatic remediation briefs (metadata only: the brief text is never stored,
+-- because the state branch of a public repo is public).
+CREATE TABLE IF NOT EXISTS briefs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    created       TEXT NOT NULL,
+    vendor        TEXT NOT NULL,
+    status        TEXT NOT NULL,  -- pending | generated | failed | skipped_limit | skipped_cooldown
+    item_count    INTEGER,
+    detail        TEXT,
+    cost_usd      REAL
+);
 """
 
 
@@ -79,6 +90,36 @@ class Store:
         """Drop all state for a source so it re-baselines on the next run."""
         self.db.execute("DELETE FROM seen WHERE source_id=?", (source_id,))
         self.db.execute("DELETE FROM source_state WHERE source_id=?", (source_id,))
+        self.db.commit()
+
+    # ---- briefs
+    BILLABLE = ("pending", "generated", "failed")  # statuses that made (or will make) an API call
+
+    def briefs_since(self, since_iso: str) -> int:
+        """API calls made since `since_iso`, failed ones included (they cost money too)."""
+        marks = ",".join("?" * len(self.BILLABLE))
+        return self.db.execute(
+            f"SELECT COUNT(*) FROM briefs WHERE created >= ? AND status IN ({marks})",
+            (since_iso, *self.BILLABLE),
+        ).fetchone()[0]
+
+    def vendor_briefed_since(self, vendor: str, since_iso: str) -> bool:
+        return self.db.execute(
+            "SELECT 1 FROM briefs WHERE vendor=? AND created >= ? AND status IN ('pending','generated')",
+            (vendor, since_iso),
+        ).fetchone() is not None
+
+    def add_brief(self, vendor: str, status: str, item_count: int, detail: str = "") -> int:
+        cur = self.db.execute(
+            "INSERT INTO briefs(created, vendor, status, item_count, detail) VALUES (?,?,?,?,?)",
+            (now(), vendor, status, item_count, detail),
+        )
+        self.db.commit()
+        return cur.lastrowid
+
+    def finish_brief(self, brief_id: int, status: str, detail: str = "", cost_usd: float | None = None) -> None:
+        self.db.execute("UPDATE briefs SET status=?, detail=?, cost_usd=? WHERE id=?",
+                        (status, detail, cost_usd, brief_id))
         self.db.commit()
 
     def status_rows(self) -> list[sqlite3.Row]:

@@ -153,6 +153,39 @@ These portals are JavaScript applications, sit behind bot protection, or need au
 
 Keep any notes about your own environment in a private copy.
 
+### Automatic briefs
+
+When `briefs.enabled` is on and the `ANTHROPIC_API_KEY` secret is set, Upstream runs that prompt through the Claude API (Claude Opus 5.5 with web fetch and search) for new alerts, and posts each brief to Slack/Teams after the alert. Briefs are kept to as few as possible:
+
+- **One brief per vendor per run.** Everything new from a vendor in a run is treated as one security update and gets a single brief. That covers:
+  - a monthly rollup such as Patch Tuesday, which shows up as the release note plus about 100 per-CVE items
+  - a batch of advisories published together
+  - several new CVEs on one advisory page
+- **Per-vendor cooldown** (`vendor_cooldown_hours`, default 12). A vendor that got a brief recently gets no new one, so a rollup that arrives across two runs still gets one brief.
+- **Some sources never get a brief.** CISA KEV (an intel source, not a vendor update) never triggers one, and neither does any source marked `brief: false`.
+- **Hard daily limit** (`daily_limit`, default 5) of API calls per rolling 24 hours. Failed calls count too. Anything over the limit gets a short Slack/Teams note with the exact command to generate the brief by hand.
+- **Failures don't affect alerts.** Alerts are always sent first. If a brief fails, you get a "brief unavailable" note with the retry command.
+- **Brief text goes to Slack/Teams only.** It never appears in the Action logs or on the state branch, which are public in a public repo.
+  - `status/last-run.json` records only which vendors were briefed and the estimated cost.
+  - Environment notes come from the optional `UPSTREAM_ENV_NOTES` secret.
+- **Cost.** Each brief costs roughly $0.25–0.50. That's an estimate: each message shows its own estimated cost.
+- **Priority colour and exposure warning.** Briefs are styled by the priority the model assigns: in Slack a coloured side bar and title marker (red P1, orange P2, amber P3, blue P4), in Teams a coloured title. The model also classifies the affected product as *Internet-facing*, *Often internet-facing*, *Internal* or *Endpoint*. The first two put a prominent warning at the top. To preview the styling without an API key, run `python -m upstream --config config.github.yaml test-notify --brief`. It sends the example Node.js brief at no cost.
+
+### Manual briefs
+
+The command needs Anthropic credentials: either `ant auth login`, or `$env:ANTHROPIC_API_KEY = Read-Host 'API key'`. It ignores the daily limit.
+
+```powershell
+# print a brief
+.venv\Scripts\python -m upstream brief https://vendor.example/advisory
+
+# several URLs = one update, one brief; save it and post it to Slack/Teams too
+.venv\Scripts\python -m upstream --config config.github.yaml brief --vendor Fortinet --post --out brief.md URL1 URL2
+
+# include private environment notes (keep that file outside this repo)
+.venv\Scripts\python -m upstream brief --env-notes C:\private\env-notes.txt URL
+```
+
 ## Adding a source
 
 1. Add an entry to `sources.yaml` (the header of that file documents the options).

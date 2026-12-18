@@ -10,6 +10,16 @@ failure_threshold: 3
 timeout: 30
 workers: 8
 
+# Automatic remediation briefs (Claude API). Needs the ANTHROPIC_API_KEY secret;
+# without it briefs are skipped and alerts work as before.
+briefs:
+  enabled: true
+  daily_limit: 5              # hard cap: API calls per rolling 24h, failures included
+  vendor_cooldown_hours: 12   # one brief per vendor in this window (rollups stay one brief)
+  model: claude-opus-5-5
+  effort: medium
+  env_notes: ${UPSTREAM_ENV_NOTES}   # optional secret; never put environment details in this repo
+
 channels:
   - type: console          # digest also appears in the Actions run log
 

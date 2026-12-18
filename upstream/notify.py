@@ -267,6 +267,151 @@ def _email(cfg: dict[str, Any], d: Digest) -> None:
 CHANNELS = {"console": _console, "jsonl": _jsonl, "webhook": _webhook, "email": _email}
 
 
+# --------------------------------------------------------------------------- briefs / notices
+def _post(url: str, fmt: str, payload: dict[str, Any]) -> None:
+    try:
+        r = requests.post(url, json=payload, timeout=20)
+    except requests.RequestException as exc:
+        raise RuntimeError(f"{fmt} webhook request failed: {type(exc).__name__}") from None
+    if r.status_code >= 400:
+        raise RuntimeError(f"{fmt} webhook returned HTTP {r.status_code}: {r.text[:200]}")
+
+
+def _style(style: dict[str, Any] | None) -> tuple[dict[str, Any] | None, str | None]:
+    from .brief import EXPOSURE_CALLOUT, PRIORITY_STYLE
+
+    style = style or {}
+    return PRIORITY_STYLE.get(style.get("priority")), EXPOSURE_CALLOUT.get(style.get("exposure"))
+
+
+def _slack_message(title: str, md: str, footer: str = "", style: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Header (+ internet-facing callout) on top; the body in an attachment whose
+    side bar is coloured by priority."""
+    from .brief import to_slack_mrkdwn
+
+    pstyle, callout = _style(style)
+    head = f"{pstyle['emoji']} {pstyle['label']} \u00b7 {title}" if pstyle else title
+    top: list[dict[str, Any]] = [{"type": "header", "text": {"type": "plain_text", "text": head[:150]}}]
+    if callout:
+        top.append({"type": "section", "text": {"type": "mrkdwn",
+                                                 "text": f":rotating_light: *{_slack_escape(callout)}*"}})
+
+    body: list[dict[str, Any]] = []
+    chunk = ""
+    for line in to_slack_mrkdwn(md).splitlines():
+        if len(chunk) + len(line) + 1 > SLACK_SECTION_LIMIT:
+            body.append({"type": "section", "text": {"type": "mrkdwn", "text": chunk}})
+            chunk = ""
+        chunk += line + "\n"
+    if chunk.strip():
+        body.append({"type": "section", "text": {"type": "mrkdwn", "text": chunk}})
+    if footer:
+        body.append({"type": "context", "elements": [{"type": "mrkdwn", "text": _slack_escape(footer)}]})
+    body = body[: SLACK_MAX_BLOCKS - len(top)]
+
+    payload: dict[str, Any] = {"text": head, "blocks": top, "unfurl_links": False, "unfurl_media": False}
+    if pstyle:
+        payload["attachments"] = [{"color": pstyle["color"], "blocks": body}]
+    else:
+        payload["blocks"] = top + body
+    return payload
+
+
+def _teams_message(title: str, md: str, footer: str = "", style: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Coloured priority banner, then an internet-facing callout, then the brief."""
+    from .brief import to_teams_markdown
+
+    pstyle, callout = _style(style)
+    head = f"{pstyle['label']} \u00b7 {title}" if pstyle else title
+    body: list[dict[str, Any]] = [{
+        "type": "Container", "style": pstyle["teams"] if pstyle else "emphasis", "bleed": True,
+        "items": [{"type": "TextBlock", "text": _teams_text(head), "weight": "Bolder", "size": "Large",
+                   "wrap": True}],
+    }]
+    if callout:
+        body.append({"type": "Container", "style": "attention", "spacing": "Small", "items": [
+            {"type": "TextBlock", "text": f"\u26a0 **{callout}**", "wrap": True}]})
+    body.append({"type": "TextBlock", "text": to_teams_markdown(md)[:TEAMS_MAX_BYTES - 3000], "wrap": True})
+    if footer:
+        body.append({"type": "TextBlock", "text": footer, "isSubtle": True, "size": "Small", "wrap": True})
+    return {"type": "message", "attachments": [{
+        "contentType": "application/vnd.microsoft.card.adaptive",
+        "content": {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard",
+                    "version": "1.4", "msteams": {"width": "Full"}, "body": body}}]}
+
+
+def send_text(channels: list[dict[str, Any]], title: str, md: str, footer: str = "",
+              kind: str = "notice", meta: dict[str, Any] | None = None,
+              style: dict[str, Any] | None = None) -> list[str]:
+    """Send a free-form markdown message (a brief or a short notice) to every channel.
+
+    Console output shows only the title unless the channel sets `show_briefs: true`:
+    in GitHub Actions the console is a public log. JSONL gets metadata only.
+    """
+    errors = []
+    for ch in channels:
+        if not ch.get("enabled", True):
+            continue
+        kind_ = ch.get("type")
+        name = ch.get("name", kind_)
+        try:
+            if kind_ == "console":
+                print(f"\n[{kind}] {title}")
+                if ch.get("show_briefs"):
+                    print(md + (f"\n\n{footer}" if footer else ""))
+            elif kind_ == "jsonl":
+                path = Path(ch.get("path", "data/alerts.jsonl"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"ts": now(), "type": kind, "title": title, **(meta or {})}) + "\n")
+            elif kind_ == "webhook":
+                url = ch.get("url")
+                if not url:
+                    continue  # unconfigured channel; the digest path already reports this
+                fmt = ch.get("format", "slack")
+                if fmt == "slack":
+                    payload = _slack_message(title, md, footer, style)
+                elif fmt == "teams":
+                    payload = _teams_message(title, md, footer, style)
+                elif fmt == "discord":
+                    payload = {"content": f"**{title}**\n{md}\n{footer}"[:1990]}
+                else:
+                    payload = {"subject": title, "text": md, "footer": footer, "kind": kind, **(meta or {})}
+                _post(url, fmt, payload)
+            elif kind_ == "email":
+                msg = EmailMessage()
+                msg["Subject"] = f"[Upstream] {title}"
+                msg["From"] = ch["from"]
+                to = ch["to"]
+                msg["To"] = ", ".join(to) if isinstance(to, list) else to
+                msg.set_content(md + (f"\n\n{footer}" if footer else ""))
+                host, port = ch.get("host", "localhost"), int(ch.get("port", 587))
+                smtp = smtplib.SMTP_SSL(host, port, timeout=30) if ch.get("ssl") else smtplib.SMTP(host, port, timeout=30)
+                with smtp:
+                    if not ch.get("ssl") and ch.get("starttls", True):
+                        smtp.starttls()
+                    if ch.get("username"):
+                        smtp.login(ch["username"], ch.get("password", ""))
+                    smtp.send_message(msg)
+        except Exception as exc:
+            log.error("channel %s failed sending %s: %s", name, kind, exc)
+            errors.append(f"{name}: {exc}")
+    return errors
+
+
+def send_brief(channels: list[dict[str, Any]], vendor: str, result) -> list[str]:
+    from .brief import classify
+
+    priority, exposure = classify(result.text)
+    footer = (f"AI-generated with {result.model} from the vendor's advisory - verify before acting. "
+              f"Est. cost ${result.cost_usd:.2f}.")
+    # meta goes to the JSONL log (public state branch): no priority/exposure there,
+    # since with environment notes they can reveal which products you run
+    return send_text(channels, f"Remediation brief: {vendor}", result.text, footer, kind="brief",
+                     meta={"vendor": vendor, "model": result.model, "cost_usd": result.cost_usd},
+                     style={"priority": priority, "exposure": exposure})
+
+
 REMOTE = {"webhook", "email"}
 
 

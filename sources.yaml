@@ -7,6 +7,7 @@
 #   include / exclude: [regex]     filter on title+summary (case-insensitive)
 #   min_interval_minutes: N        don't hit this source more often than N minutes
 #   min_items: N                   fewer extracted items = treat as broken (default 1)
+#   brief: false                   never trigger an automatic remediation brief
 #
 # type: feed   -> id_from (guid|link|title)
 # type: json   -> items_path, id_template, title_template, link_template, date_field,

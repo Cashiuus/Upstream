@@ -32,10 +32,63 @@ def write_summary(path: str, rep: RunReport) -> None:
         "source_errors": rep.errors,
         "health_events": [{"source": h.source.id, "kind": h.kind, "detail": h.detail} for h in rep.health],
         "notify_errors": rep.notify_errors,
+        "briefs": rep.briefs.as_dict() if rep.briefs is not None else None,
     }
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def cmd_brief(a: argparse.Namespace, cfg: Config) -> int:
+    from .brief import DEFAULT_EFFORT, DEFAULT_MODEL, BriefError, BriefRequest, generate
+    from .notify import send_brief
+
+    env_notes = os.environ.get("UPSTREAM_ENV_NOTES", "")
+    if a.env_notes:
+        env_notes = Path(a.env_notes).read_text(encoding="utf-8")
+    model = a.model or cfg.briefs.get("model") or DEFAULT_MODEL
+    effort = a.effort or cfg.briefs.get("effort") or DEFAULT_EFFORT
+    vendor = a.vendor or "manual"
+    req = BriefRequest(vendor=vendor, urls=a.urls, titles=[], item_count=len(a.urls))
+    logging.info("generating brief with %s (effort %s) for %d URL(s)...", model, effort, len(a.urls))
+    import anthropic
+
+    try:
+        res = generate(req, model=model, effort=effort, env_notes=env_notes)
+    except BriefError as exc:
+        logging.error("brief failed: %s", exc)
+        return 1
+    except anthropic.AuthenticationError:
+        logging.error("the Anthropic API rejected the credentials; check ANTHROPIC_API_KEY")
+        return 1
+    except anthropic.RateLimitError:
+        logging.error("rate limited by the Anthropic API (after retries); try again later")
+        return 1
+    except anthropic.APIStatusError as exc:
+        logging.error("Anthropic API error %s: %s", exc.status_code, exc.message)
+        return 1
+    except anthropic.APIConnectionError:
+        logging.error("could not reach the Anthropic API; check your network")
+        return 1
+    except TypeError as exc:
+        if "authentication" not in str(exc):
+            raise
+        logging.error("no Anthropic credentials found. Run `ant auth login`, or set ANTHROPIC_API_KEY "
+                      "(PowerShell: $env:ANTHROPIC_API_KEY = Read-Host 'API key')")
+        return 1
+    print(res.text)
+    logging.info("model=%s input_tokens=%d output_tokens=%d web_searches=%d web_fetches=%d est_cost=$%.2f",
+                 res.model, res.input_tokens, res.output_tokens, res.web_searches, res.web_fetches, res.cost_usd)
+    if a.out:
+        Path(a.out).write_text(res.text + "\n", encoding="utf-8")
+        logging.info("saved to %s", a.out)
+    if a.post:
+        errs = send_brief([c for c in cfg.channels if c.get("type") != "console"], vendor, res)
+        for e in errs:
+            logging.error("post failed: %s", e)
+        if errs:
+            return 2
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -61,7 +114,21 @@ def main(argv: list[str] | None = None) -> int:
     f = sub.add_parser("forget", help="drop state for a source so it re-baselines")
     f.add_argument("ids", nargs="+")
 
-    sub.add_parser("test-notify", help="send a sample digest to every enabled channel")
+    t = sub.add_parser("test-notify", help="send a sample digest to every enabled channel")
+    t.add_argument("--brief", action="store_true",
+                   help="send the example remediation brief instead (no API call, no cost)")
+
+    b = sub.add_parser("brief", help="generate a remediation brief for advisory URL(s) with the Claude API "
+                                     "(manual: ignores the daily limit)")
+    b.add_argument("urls", nargs="+", help="advisory URL(s); several URLs = one update, one brief")
+    b.add_argument("--vendor", default="", help="vendor name for the message title")
+    b.add_argument("--env-notes", metavar="FILE",
+                   help="file with private environment notes (default: $UPSTREAM_ENV_NOTES)")
+    b.add_argument("--out", metavar="FILE", help="also save the brief as markdown to FILE")
+    b.add_argument("--post", action="store_true", help="also send it to the channels in --config")
+    b.add_argument("--model", help="Claude model (default: briefs.model in config, else claude-opus-5-5)")
+    b.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"],
+                   help="effort level (default: briefs.effort in config, else medium)")
 
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
@@ -113,6 +180,17 @@ def main(argv: list[str] | None = None) -> int:
         st.close()
         return 0
 
+    if a.cmd == "test-notify" and a.brief:
+        from .brief import BriefResult
+        from .notify import send_brief
+
+        example = Path(__file__).resolve().parent.parent / "prompts" / "example-brief-nodejs-cve-2026-143945.md"
+        text = example.read_text(encoding="utf-8").split("-->", 1)[-1].strip()
+        errs = send_brief(cfg.channels, "Node.js (example)", BriefResult(text=text, model="example (no API call)"))
+        for e in errs:
+            print("ERROR", e)
+        return 1 if errs else 0
+
     if a.cmd == "test-notify":
         demo = Source(id="demo", name="Test source", vendor="Upstream", type="feed", url="https://example.com")
         d = Digest([Finding(demo, Item(id="x", title="This is a test notification", link="https://example.com"))],
@@ -121,6 +199,9 @@ def main(argv: list[str] | None = None) -> int:
         for e in errs:
             print("ERROR", e)
         return 1 if errs else 0
+
+    if a.cmd == "brief":
+        return cmd_brief(a, cfg)
 
     if a.cmd == "run":
         rep = run(cfg, only=a.ids or None, force=a.force, notify=not a.no_notify)
