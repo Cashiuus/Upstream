@@ -1,0 +1,466 @@
+# Vendor security sources, checked directly (no news aggregators).
+#
+# Common fields:
+#   id, name, vendor, type (feed|json|html), url        required
+#   enabled: false                 skip on normal runs
+#   category: vendor|intel         informational
+#   include / exclude: [regex]     filter on title+summary (case-insensitive)
+#   min_interval_minutes: N        don't hit this source more often than N minutes
+#   min_items: N                   fewer extracted items = treat as broken (default 1)
+#
+# type: feed   -> id_from (guid|link|title)
+# type: json   -> items_path, id_template, title_template, link_template, date_field,
+#                 method: POST + body (for query APIs)
+# type: html   -> mode (regex|links|hash), select (CSS), pattern, href_pattern
+#
+# Use `python -m upstream check <id>` to see what a source extracts before enabling it.
+
+sources:
+  # ------------------------------------------------------------------ runtimes / languages
+  - id: nodejs
+    name: Node.js vulnerability blog
+    vendor: Node.js
+    type: feed
+    url: https://nodejs.org/en/feed/vulnerability.xml
+    id_from: link  # guids carry a timestamp that could change on edit
+
+  - id: php-releases
+    name: PHP releases
+    vendor: PHP
+    type: feed
+    url: https://www.php.net/releases/feed.php
+
+  # ------------------------------------------------------------------ Microsoft
+  - id: msrc-releases
+    name: MSRC security update releases (CVRF)
+    vendor: Microsoft
+    type: json
+    url: https://api.msrc.microsoft.com/cvrf/v3.0/updates
+    items_path: value
+    # Keyed on document ID: alerts once per new release document (monthly,
+    # "Early Security Updates", out-of-band). Revisions of a document are not
+    # re-alerted; new CVEs added in a revision arrive via msrc-cves below.
+    id_template: "{ID}"
+    title_template: "{DocumentTitle} (released {InitialReleaseDate})"
+    exclude: ["Mariner Release Notes"]
+    link_template: "https://msrc.microsoft.com/update-guide/releaseNote/{ID}"
+    date_field: CurrentReleaseDate
+
+  - id: msrc-cves
+    # Per-CVE feed: catches out-of-band fixes the moment MSRC publishes them.
+    # Patch Tuesday yields 100+ items (one digest). ~3 MB, but ETag-cached.
+    name: MSRC Security Update Guide (per-CVE)
+    vendor: Microsoft
+    type: feed
+    url: https://api.msrc.microsoft.com/update-guide/rss
+
+  # ------------------------------------------------------------------ Oracle
+  - id: oracle
+    name: Oracle CPU and Security Alerts
+    vendor: Oracle
+    type: feed
+    url: https://www.oracle.com/ocom/groups/public/@otn/documents/webcontent/rss-otn-sec.xml
+
+  # ------------------------------------------------------------------ network / edge appliances
+  - id: cisco-psirt
+    name: Cisco security advisories
+    vendor: Cisco
+    type: feed
+    url: https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml
+
+  - id: fortinet-psirt
+    name: Fortinet PSIRT advisories
+    vendor: Fortinet
+    type: feed
+    url: https://filestore.fortinet.com/fortiguard/rss/ir.xml
+
+  - id: paloalto
+    name: Palo Alto Networks security advisories
+    vendor: Palo Alto Networks
+    type: json
+    url: https://security.paloaltonetworks.com/json/
+    id_template: "{ID}"
+    title_template: "{ID} {title} [{baseSeverity} {baseScore}]"
+    link_template: "https://security.paloaltonetworks.com/{ID}"
+
+  - id: ivanti
+    name: Ivanti security advisories
+    vendor: Ivanti
+    type: feed
+    url: https://www.ivanti.com/blog/topics/security-advisory/rss
+
+  # ------------------------------------------------------------------ web servers / TLS / SSH
+  - id: apache-httpd
+    name: Apache HTTP Server 2.4 vulnerabilities
+    vendor: Apache
+    type: html
+    url: https://httpd.apache.org/security/vulnerabilities_24.html
+
+  - id: apache-tomcat-9
+    name: Apache Tomcat 9 security
+    vendor: Apache
+    type: html
+    url: https://tomcat.apache.org/security-9.html
+
+  - id: apache-tomcat-10
+    name: Apache Tomcat 10 security
+    vendor: Apache
+    type: html
+    url: https://tomcat.apache.org/security-10.html
+
+  - id: apache-tomcat-11
+    name: Apache Tomcat 11 security
+    vendor: Apache
+    type: html
+    url: https://tomcat.apache.org/security-11.html
+
+  - id: nginx
+    name: nginx security advisories
+    vendor: F5 / nginx
+    type: html
+    url: https://nginx.org/en/security_advisories.html
+
+  - id: openssl
+    name: OpenSSL vulnerabilities
+    vendor: OpenSSL
+    type: html
+    url: https://openssl-library.org/news/vulnerabilities/index.html
+
+  - id: openssh
+    name: OpenSSH security
+    vendor: OpenBSD / OpenSSH
+    type: html
+    url: https://www.openssh.com/security.html
+
+  # ------------------------------------------------------------------ apps / devtools
+  - id: atlassian
+    name: Atlassian security advisories
+    vendor: Atlassian
+    type: html
+    url: https://www.atlassian.com/trust/security/advisories
+
+  - id: gitlab
+    name: GitLab security releases
+    vendor: GitLab
+    type: feed
+    url: https://about.gitlab.com/security-releases.xml
+
+  - id: jenkins
+    name: Jenkins security advisories
+    vendor: Jenkins
+    type: feed
+    url: https://www.jenkins.io/security/advisories/rss.xml
+
+  - id: wordpress
+    name: WordPress security releases
+    vendor: WordPress
+    type: feed
+    url: https://wordpress.org/news/category/security/feed/
+
+  # ------------------------------------------------------------------ browsers / OS
+  - id: chrome
+    name: Chrome stable desktop releases
+    vendor: Google
+    type: feed
+    url: https://chromereleases.googleblog.com/feeds/posts/default
+    include: ["Stable Channel Update for Desktop"]
+    min_items: 0  # the feed is shared with other channels; a quiet week is normal
+
+  - id: mozilla
+    name: Mozilla Foundation Security Advisories
+    vendor: Mozilla
+    type: html
+    url: https://www.mozilla.org/en-US/security/advisories/
+    mode: links
+    href_pattern: "/security/advisories/mfsa\\d{4}-\\d+/?$"
+
+  - id: apple
+    name: Apple security releases
+    vendor: Apple
+    type: html
+    url: https://support.apple.com/en-us/100100
+    mode: links
+    select: table
+    href_pattern: "support\\.apple\\.com/[a-z-]+/\\d+$"
+
+  # ------------------------------------------------------------------ more edge / perimeter vendors
+  - id: broadcom-vmware
+    name: VMware security advisories (Broadcom)
+    vendor: Broadcom / VMware
+    type: json
+    # Broadcom's advisory portal is a JS app; this is the query API behind it.
+    # Fetches the whole list (a few hundred records) so ordering never matters.
+    url: https://support.broadcom.com/web/ecx/security-advisory/-/securityadvisory/getSecurityAdvisoryList
+    method: POST
+    body: {pageNumber: 0, pageSize: 1000, searchVal: "", segment: VC, sortInfo: {column: "", order: ""}}
+    items_path: data.list
+    id_template: "{documentId}"
+    title_template: "{title} [{severity}]"
+    link_template: "{notificationUrl}"
+    date_field: published
+
+  - id: broadcom-symantec
+    name: Symantec enterprise security advisories (Broadcom)
+    vendor: Broadcom / Symantec
+    type: json
+    url: https://support.broadcom.com/web/ecx/security-advisory/-/securityadvisory/getSecurityAdvisoryList
+    method: POST
+    body: {pageNumber: 0, pageSize: 1000, searchVal: "", segment: SE, sortInfo: {column: "", order: ""}}
+    items_path: data.list
+    id_template: "{documentId}"
+    title_template: "{title} [{severity}]"
+    link_template: "{notificationUrl}"
+    date_field: published
+
+  - id: sophos
+    name: Sophos security advisories
+    vendor: Sophos
+    type: feed
+    url: https://www.sophos.com/en-us/security-advisories/feed
+
+  - id: watchguard
+    name: WatchGuard PSIRT
+    vendor: WatchGuard
+    type: html
+    url: https://www.watchguard.com/wgrd-psirt/advisories
+
+  - id: zyxel
+    name: Zyxel security advisories
+    vendor: Zyxel
+    type: html
+    url: https://www.zyxel.com/global/en/support/security-advisories
+
+  - id: openvpn
+    name: OpenVPN security announcements
+    vendor: OpenVPN
+    type: html
+    url: https://community.openvpn.net/openvpn/wiki/SecurityAnnouncements
+
+  - id: haproxy
+    name: HAProxy news (security fixes)
+    vendor: HAProxy
+    type: html
+    url: https://www.haproxy.org/
+    min_items: 0  # homepage only mentions CVEs while they are current
+
+  # ------------------------------------------------------------------ file transfer / remote access / IT management
+  - id: connectwise
+    name: ConnectWise security bulletins (ScreenConnect, Automate)
+    vendor: ConnectWise
+    type: feed
+    url: https://www.connectwise.com/company/trust/security-bulletins/rss
+
+  - id: fortra
+    name: Fortra product security advisories (GoAnywhere etc.)
+    vendor: Fortra
+    type: json
+    # Fortra's site is backed by a public Sanity CMS dataset. "emergingThreat"
+    # documents are Fortra's write-ups of *other* vendors' bugs; excluded here.
+    url: "https://6oewletf.api.sanity.io/v2021-10-21/data/query/production-v3?query=*%5B_type%3D%3D%22securityAdvisory%22%20%26%26%20kind%20!%3D%20%22emergingThreat%22%5D%20%7C%20order(publishedAt%20desc)%5B0..199%5D%7B%22slug%22%3A%20seo.slug.current%2C%20title%2C%20severity%2C%20publishedAt%7D"
+    items_path: result
+    id_template: "{slug}"
+    title_template: "{slug} {title} [{severity}]"
+    link_template: "https://www.fortra.com/security/advisories/product-security/{slug}"
+    date_field: publishedAt
+
+  - id: progress
+    name: Progress trust center (MOVEit, WS_FTP, Telerik)
+    vendor: Progress
+    type: html
+    url: https://www.progress.com/security
+    min_items: 0  # lists only currently-active issues
+
+  - id: solarwinds
+    name: SolarWinds security advisories
+    vendor: SolarWinds
+    type: html
+    url: https://www.solarwinds.com/trust-center/security-advisories
+
+  - id: veeam
+    name: Veeam KB (security articles)
+    vendor: Veeam
+    type: feed
+    url: https://www.veeam.com/services/open/kb/rss-feed
+    include: ["vulnerab", "CVE-", "security"]
+    min_items: 0  # general KB feed; most weeks have no security article
+
+  # ------------------------------------------------------------------ NAS / storage
+  - id: qnap
+    name: QNAP security advisories
+    vendor: QNAP
+    type: feed
+    url: https://www.qnap.com/en/security-advisory/feed
+
+  - id: synology
+    name: Synology security advisories
+    vendor: Synology
+    type: feed
+    url: https://www.synology.com/api/rssfeed/security/en-global
+
+  # ------------------------------------------------------------------ identity / collaboration / mail
+  - id: okta
+    name: Okta security advisories
+    vendor: Okta
+    type: html
+    url: https://trust.okta.com/security-advisories/
+
+  - id: zoom
+    name: Zoom security bulletins
+    vendor: Zoom
+    type: html
+    url: https://www.zoom.com/en/trust/security-bulletin/
+
+  - id: zimbra
+    name: Zimbra security advisories
+    vendor: Synacor / Zimbra
+    type: html
+    url: https://wiki.zimbra.com/wiki/Zimbra_Security_Advisories
+
+  - id: roundcube
+    name: Roundcube security releases
+    vendor: Roundcube
+    type: feed
+    url: https://roundcube.net/feeds/atom.xml
+
+  - id: exim
+    name: Exim security
+    vendor: Exim
+    type: html
+    url: https://www.exim.org/static/doc/security/
+
+  - id: samba
+    name: Samba security releases
+    vendor: Samba
+    type: html
+    url: https://www.samba.org/samba/history/security.html
+
+  - id: isc-bind
+    name: ISC BIND vulnerability matrix
+    vendor: ISC
+    type: html
+    url: https://kb.isc.org/docs/aa-00913
+
+  # ------------------------------------------------------------------ enterprise apps
+  - id: sap
+    name: SAP Security Patch Day
+    vendor: SAP
+    type: html
+    url: https://support.sap.com/en/my-support/knowledge-base/security-notes-news.html
+    mode: links
+    href_pattern: "/security-notes-news/[a-z]+-\\d{4}\\.html$"
+
+  - id: splunk
+    name: Splunk security advisories
+    vendor: Splunk
+    type: feed
+    url: https://advisory.splunk.com/feed.xml
+
+  - id: elastic
+    name: Elastic security announcements
+    vendor: Elastic
+    type: feed
+    url: https://discuss.elastic.co/c/announcements/security-announcements/31.rss
+
+  - id: grafana
+    name: Grafana security advisories
+    vendor: Grafana Labs
+    type: feed
+    url: https://grafana.com/security/security-advisories/index.xml
+
+  - id: hashicorp
+    name: HashiCorp security bulletins
+    vendor: HashiCorp
+    type: feed
+    url: https://discuss.hashicorp.com/c/security/52.rss
+
+  - id: postgresql
+    name: PostgreSQL security
+    vendor: PostgreSQL
+    type: html
+    url: https://www.postgresql.org/support/security/
+
+  # ------------------------------------------------------------------ CMS
+  - id: drupal
+    name: Drupal core security advisories
+    vendor: Drupal
+    type: feed
+    url: https://www.drupal.org/security/rss.xml
+
+  - id: joomla
+    name: Joomla security centre
+    vendor: Joomla
+    type: feed
+    url: https://developer.joomla.org/security-centre.feed?type=rss
+
+  # ------------------------------------------------------------------ frameworks / middleware
+  - id: spring
+    name: Spring security advisories
+    vendor: Broadcom / Spring
+    type: feed
+    url: https://spring.io/security.atom
+
+  - id: apache-struts
+    name: Apache Struts security bulletins
+    vendor: Apache
+    type: html
+    url: https://cwiki.apache.org/confluence/display/WW/Security+Bulletins
+    pattern: "\\bS2-\\d{3}\\b"
+
+  - id: apache-activemq
+    name: Apache ActiveMQ security advisories
+    vendor: Apache
+    type: html
+    url: https://activemq.apache.org/security-advisories
+
+  - id: apache-logging
+    name: Apache Logging (Log4j) security
+    vendor: Apache
+    type: html
+    url: https://logging.apache.org/security.html
+
+  - id: apache-solr
+    name: Apache Solr security
+    vendor: Apache
+    type: html
+    url: https://solr.apache.org/security.html
+
+  - id: ruby
+    name: Ruby security releases
+    vendor: Ruby
+    type: feed
+    url: https://www.ruby-lang.org/en/feeds/news.rss
+    include: ["CVE-", "security", "vulnerab"]
+    min_items: 0
+
+  - id: kubernetes
+    name: Kubernetes official CVE feed
+    vendor: Kubernetes
+    type: json
+    url: https://kubernetes.io/docs/reference/issues-security/official-cve-feed/index.json
+    items_path: items
+    id_template: "{id}"
+    title_template: "{id} {summary}"
+    link_template: "{url}"
+    date_field: date_published
+
+  - id: android
+    name: Android security bulletins
+    vendor: Google
+    type: html
+    url: https://source.android.com/docs/security/bulletin/asb-overview
+    mode: links
+    href_pattern: "/docs/security/bulletin/\\d{4}/\\d{4}-\\d{2}-\\d{2}$"
+
+  # ------------------------------------------------------------------ intel backstop
+  - id: cisa-kev
+    # Not a vendor source, but the authoritative "this is being exploited now" signal.
+    name: CISA Known Exploited Vulnerabilities
+    vendor: CISA
+    category: intel
+    type: json
+    url: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+    items_path: vulnerabilities
+    id_template: "{cveID}"
+    title_template: "{cveID} {vendorProject} {product}: {vulnerabilityName} (due {dueDate})"
+    link_template: "https://nvd.nist.gov/vuln/detail/{cveID}"
+    date_field: dateAdded

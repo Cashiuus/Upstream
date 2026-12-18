@@ -1,0 +1,136 @@
+name: Upstream
+
+on:
+  schedule:
+    # Hourly at :17 (top-of-hour schedules are the most delayed on GitHub).
+    # Scheduled runs can lag several minutes under load; that is normal.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: "Only these source ids (space-separated); blank = all"
+        required: false
+        default: ""
+
+# Never let two runs race on the state branch.
+concurrency:
+  group: upstream
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # push data/state.db to the `state` branch
+
+env:
+  STATE_BRANCH: state
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore state
+        run: |
+          mkdir -p data
+          set +e
+          git ls-remote --exit-code --heads origin "$STATE_BRANCH" > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "No '$STATE_BRANCH' branch yet: this run will baseline all sources (no alerts)."
+          elif [ "$rc" -eq 0 ]; then
+            git fetch --depth=1 origin "$STATE_BRANCH"
+            git show "FETCH_HEAD:state.db" > data/state.db
+            git show "FETCH_HEAD:alerts.jsonl" > data/alerts.jsonl 2>/dev/null || true
+            echo "Restored state ($(stat -c %s data/state.db) bytes)."
+          else
+            # Do NOT continue with empty state: it would re-baseline (missing
+            # anything new) and then overwrite the good state branch.
+            echo "::error::Could not query the state branch (git exit $rc); aborting."
+            exit 1
+          fi
+
+      - name: Check sources
+        id: run
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          SOURCES: ${{ inputs.sources }}
+        run: |
+          set +e
+          # $SOURCES is intentionally unquoted: space-separated ids
+          python -m upstream --config config.github.yaml run --summary status/last-run.json $SOURCES
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Save state
+        # Save even when notification failed: undelivered findings are not marked
+        # seen, so they are retried next run; everything else must be kept.
+        if: always() && hashFiles('data/state.db') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Keep the audit log bounded (last 5000 alerts).
+          if [ -f data/alerts.jsonl ]; then
+            tail -n 5000 data/alerts.jsonl > data/alerts.tmp && mv data/alerts.tmp data/alerts.jsonl
+          fi
+          dir=$(mktemp -d)
+          cp data/state.db "$dir/"
+          [ -f data/alerts.jsonl ] && cp data/alerts.jsonl "$dir/"
+          cd "$dir"
+          git init -q -b "$STATE_BRANCH"
+          git config user.name "Upstream"
+          git config user.email "upstream@users.noreply.github.com"
+          git add -A
+          git commit -qm "state as of $(date -u +%Y-%m-%dT%H:%M:%SZ) (run ${{ github.run_id }})"
+          # Single-commit branch, force-pushed: state survives indefinitely
+          # without accumulating history.
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" \
+            "HEAD:refs/heads/$STATE_BRANCH"
+          echo "State saved to '$STATE_BRANCH'."
+
+      - name: Heartbeat
+        # Commit status/last-run.json to the default branch every run. Gives a
+        # visible "last ran at" on the repo page, and the repository activity
+        # keeps GitHub from auto-disabling the schedule (60-day rule for public
+        # repos). Pushes made with GITHUB_TOKEN don't trigger other workflows.
+        if: always()
+        env:
+          RC: ${{ steps.run.outputs.rc }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ ! -f status/last-run.json ]; then
+            # the run crashed before writing its summary; still record that it ran
+            mkdir -p status
+            printf '{\n  "last_run": "%s",\n  "status": "crashed",\n  "exit_code": "%s",\n  "run_url": "%s"\n}\n' \
+              "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" "${RC:-none}" "$RUN_URL" > status/last-run.json
+          fi
+          git config user.name "Upstream"
+          git config user.email "upstream@users.noreply.github.com"
+          git add status/last-run.json
+          git commit -q -m "heartbeat: $(date -u +%Y-%m-%dT%H:%MZ)" --allow-empty
+          branch="${{ github.event.repository.default_branch }}"
+          # If someone pushed since checkout, replay the heartbeat on top and retry.
+          for attempt in 1 2 3; do
+            if git push -q origin "HEAD:$branch"; then
+              echo "Heartbeat pushed."
+              exit 0
+            fi
+            echo "Push rejected (attempt $attempt); rebasing onto latest $branch."
+            git pull -q --rebase -X theirs origin "$branch" || { git rebase --abort; exit 1; }
+          done
+          echo "::warning::Heartbeat could not be pushed after 3 attempts."
+
+      - name: Fail if notifications failed
+        if: steps.run.outputs.rc != '0'
+        run: |
+          echo "::error::upstream exited ${{ steps.run.outputs.rc }} - notification delivery failed or the run crashed. See 'Check sources' log."
+          exit 1

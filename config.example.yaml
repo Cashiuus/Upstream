@@ -1,0 +1,38 @@
+# Local settings: copy to config.yaml (gitignored). ${VAR} values come from
+# environment variables, so secrets never need to live in this file.
+# GitHub Actions uses config.github.yaml instead.
+
+db_path: data/state.db
+failure_threshold: 3   # consecutive failed runs before a "source failing" alert
+timeout: 30            # seconds per HTTP request
+workers: 8             # sources fetched in parallel
+
+channels:
+  - type: console
+
+  - type: jsonl            # append-only audit log of every alert
+    path: data/alerts.jsonl
+
+  # optional: true = skip quietly when the env var is unset
+  - name: slack
+    type: webhook
+    format: slack
+    url: ${SLACK_WEBHOOK_URL}
+    optional: true
+
+  - name: teams
+    type: webhook
+    format: teams          # Teams "Workflows" webhook (Adaptive Card)
+    url: ${TEAMS_WEBHOOK_URL}
+    optional: true
+
+  - name: email
+    type: email
+    enabled: false
+    host: smtp.example.com
+    port: 587
+    starttls: true
+    username: ${UPSTREAM_SMTP_USER}
+    password: ${UPSTREAM_SMTP_PASSWORD}
+    from: upstream@example.com
+    to: [secops@example.com]

@@ -1,0 +1,29 @@
+# Settings used by the GitHub Actions workflow (.github/workflows/upstream.yml).
+# Contains no secrets: webhook URLs come from repository secrets via ${VAR}.
+#
+# Each remote channel is optional on its own, so you can set up Slack, Teams, or
+# both. If neither secret is set, runs that have something to report fail
+# loudly instead of notifying nobody.
+
+db_path: data/state.db
+failure_threshold: 3
+timeout: 30
+workers: 8
+
+channels:
+  - type: console          # digest also appears in the Actions run log
+
+  - type: jsonl
+    path: data/alerts.jsonl
+
+  - name: slack
+    type: webhook
+    format: slack
+    url: ${SLACK_WEBHOOK_URL}
+    optional: true
+
+  - name: teams
+    type: webhook
+    format: teams
+    url: ${TEAMS_WEBHOOK_URL}
+    optional: true
