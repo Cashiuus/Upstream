@@ -170,7 +170,7 @@ When `briefs.enabled` is on and the `ANTHROPIC_API_KEY` secret is set, Upstream 
 - **Brief text goes to Slack/Teams only.** It never appears in the Action logs or on the state branch, which are public in a public repo.
   - `status/last-run.json` records only which vendors were briefed and the estimated cost.
   - Environment notes come from the optional `UPSTREAM_ENV_NOTES` secret.
-- **Cost.** Each brief costs roughly $0.25–0.50. That's an estimate: each message shows its own estimated cost.
+- **Cost.** Each brief costs roughly $0.25–0.50. That's an estimate. The model and estimated cost of each brief are written to the run log, not to the message, which ends with "Verify before taking action."
 - **Priority colour and exposure warning.** Briefs are styled by the priority the model assigns: in Slack a coloured side bar and title marker (red P1, orange P2, amber P3, blue P4), in Teams a coloured title. The model also classifies the affected product as *Internet-facing*, *Often internet-facing*, *Internal* or *Endpoint*. The first two put a prominent warning at the top. To preview the styling without an API key, run `python -m upstream --config config.github.yaml test-notify --brief`. It sends the example Node.js brief at no cost.
 
 ### Manual briefs

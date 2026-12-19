@@ -418,7 +418,8 @@ def send_text(channels: list[dict[str, Any]], title: str, md: str, footer: str =
                 elif fmt == "discord":
                     payload = {"content": f"**{title}**\n{md}\n{footer}"[:1990]}
                 else:
-                    payload = {"subject": title, "text": md, "footer": footer, "kind": kind, **(meta or {})}
+                    # meta (model, cost) is for the JSONL log only, not for message recipients
+                    payload = {"subject": title, "text": md, "footer": footer, "kind": kind}
                 _post(url, fmt, payload)
             elif kind_ == "email":
                 msg = EmailMessage()
@@ -445,8 +446,8 @@ def send_brief(channels: list[dict[str, Any]], vendor: str, result) -> list[str]
     from .brief import classify
 
     priority, exposure = classify(result.text)
-    footer = (f"AI-generated with {result.model} from the vendor's advisory - verify before acting. "
-              f"Est. cost ${result.cost_usd:.2f}.")
+    # model and cost go to the run log (brief.run_auto / cmd_brief) and JSONL, not to readers
+    footer = "Verify before taking action."
     # meta goes to the JSONL log (public state branch): no priority/exposure there,
     # since with environment notes they can reveal which products you run
     return send_text(channels, f"Remediation brief: {vendor}", result.text, footer, kind="brief",

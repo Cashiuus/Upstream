@@ -1,6 +1,7 @@
 """Batch summaries in alerts and briefs, and error text kept out of briefs."""
 
 import json
+import re
 
 import pytest
 
@@ -106,3 +107,17 @@ def test_failed_brief_notice_has_no_error_detail(tmp_path, monkeypatch):
     s = B.run_auto({"enabled": True}, Store(tmp_path / "s.db"), spring_batch(), [], generator=gen)
     assert "tool use limit" in s.failed["Broadcom / Spring"]          # kept for the run log
     assert len(sent) == 1 and "tool" not in sent[0] and "python -m upstream brief" in sent[0]
+
+
+def test_brief_footer_has_no_model_or_cost(monkeypatch):
+    from upstream import notify
+
+    posted = []
+    monkeypatch.setattr(notify, "_post", lambda url, fmt, payload: posted.append(json.dumps(payload)))
+    res = B.BriefResult(text="**[P3: High] V - X**\nbody", model="claude-opus-5-5", input_tokens=100_000)
+    chans = [{"type": "webhook", "format": f, "url": "https://h"} for f in ("slack", "teams", "discord", "generic")]
+    assert notify.send_brief(chans, "V", res) == []
+    for body in posted:
+        assert "Verify before taking action." in body
+        assert "claude" not in body and "cost" not in body and "AI-generated" not in body
+        assert not re.search(r"\$\d", body)
