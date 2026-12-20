@@ -1,14 +1,12 @@
 {
-  "last_run": "2026-12-20T20:08:51+00:00",
+  "last_run": "2026-12-20T23:39:19+00:00",
   "status": "ok",
-  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/50673847509",
+  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/50695883754",
   "sources_checked": 61,
   "sources_skipped": 0,
   "new_items": 0,
   "baselined": [],
-  "source_errors": {
-    "synology": "RetryError: HTTPSConnectionPool(host='www.synology.com', port=443): Max retries exceeded with url: /api/rssfeed/security/en-global (Caused by ResponseError('too many 502 error responses'))"
-  },
+  "source_errors": {},
   "health_events": [],
   "notify_errors": [],
   "briefs": null
