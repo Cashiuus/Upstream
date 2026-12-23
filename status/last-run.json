@@ -1,22 +1,18 @@
 {
-  "last_run": "2026-12-23T00:33:18+00:00",
+  "last_run": "2026-12-23T07:20:33+00:00",
   "status": "ok",
-  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/51209187105",
+  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/51274800435",
   "sources_checked": 61,
   "sources_skipped": 0,
-  "new_items": 18,
+  "new_items": 1,
   "baselined": [],
-  "source_errors": {
-    "solarwinds": "HTTPError: 403 Client Error: Forbidden for url: https://www.solarwinds.com/trust-center/security-advisories",
-    "joomla": "ExtractionError: not a parseable feed: <unknown>:94:2: mismatched tag"
-  },
+  "source_errors": {},
   "health_events": [],
   "notify_errors": [],
   "briefs": {
     "generated": [],
     "failed": {
-      "Elastic": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiHiZPFU2EU7w8woCawXH, path: /v1/messages, type: invalid_request_error)",
-      "Grafana Labs": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiHiZPFDha8f5L5HjTcio, path: /v1/messages, type: invalid_request_error)"
+      "Broadcom / Spring": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiJFcbFj9j52dJuCGAsPM, path: /v1/messages, type: invalid_request_error)"
     },
     "skipped_daily_limit": [],
     "skipped_cooldown": [],
