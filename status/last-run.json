@@ -1,22 +1,13 @@
 {
-  "last_run": "2026-12-24T17:48:55+00:00",
+  "last_run": "2026-12-24T23:02:23+00:00",
   "status": "ok",
-  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/51637696040",
+  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/51682869378",
   "sources_checked": 61,
   "sources_skipped": 0,
-  "new_items": 1,
+  "new_items": 0,
   "baselined": [],
   "source_errors": {},
   "health_events": [],
   "notify_errors": [],
-  "briefs": {
-    "generated": [],
-    "failed": {
-      "Sophos": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiLyLhVEGxocS4wmopknv, path: /v1/messages, type: invalid_request_error)"
-    },
-    "skipped_daily_limit": [],
-    "skipped_cooldown": [],
-    "disabled_reason": "",
-    "estimated_cost_usd": 0
-  }
+  "briefs": null
 }
