@@ -1,14 +1,12 @@
 {
-  "last_run": "2026-12-26T03:06:50+00:00",
+  "last_run": "2026-12-26T10:13:52+00:00",
   "status": "ok",
-  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/51888052052",
+  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/51933105101",
   "sources_checked": 61,
   "sources_skipped": 0,
   "new_items": 0,
   "baselined": [],
-  "source_errors": {
-    "joomla": "ExtractionError: not a parseable feed: <unknown>:94:2: mismatched tag"
-  },
+  "source_errors": {},
   "health_events": [],
   "notify_errors": [],
   "briefs": null
