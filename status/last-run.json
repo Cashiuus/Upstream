@@ -1,18 +1,21 @@
 {
-  "last_run": "2026-12-28T09:55:09+00:00",
+  "last_run": "2026-12-28T20:53:18+00:00",
   "status": "ok",
-  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/52270505291",
+  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/52383262217",
   "sources_checked": 61,
   "sources_skipped": 0,
-  "new_items": 1,
+  "new_items": 33,
   "baselined": [],
-  "source_errors": {},
+  "source_errors": {
+    "joomla": "ExtractionError: not a parseable feed: <unknown>:94:2: mismatched tag"
+  },
   "health_events": [],
   "notify_errors": [],
   "briefs": {
     "generated": [],
     "failed": {
-      "Fortinet": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiTvSwMW1Nn39J2eyBfhy, path: /v1/messages, type: invalid_request_error)"
+      "Microsoft": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiUndqG1wD1HTF87VK8Qk, path: /v1/messages, type: invalid_request_error)",
+      "Veeam": "BadRequestError: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011CiUndqFGusibJiPRvPQxG, path: /v1/messages, type: invalid_request_error)"
     },
     "skipped_daily_limit": [],
     "skipped_cooldown": [],
