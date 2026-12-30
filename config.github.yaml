@@ -17,7 +17,7 @@ briefs:
   daily_limit: 5              # hard cap: API calls per rolling 24h, failures included
   vendor_cooldown_hours: 12   # one brief per vendor in this window (rollups stay one brief)
   model: claude-opus-5-5
-  effort: medium
+  effort: low
   env_notes: ${UPSTREAM_ENV_NOTES}   # optional secret; never put environment details in this repo
 
 channels:

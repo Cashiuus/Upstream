@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import enrich
 from . import severity as sev
 from .models import Finding
 
@@ -33,13 +34,16 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
 MAX_URLS = 8      # links handed to the model per brief (most severe first)
 MAX_TITLES = 25   # item titles listed per brief (most severe first)
-FETCH_BUDGET = 15  # web_fetch uses per brief: the URLs above plus NVD/KEV lookups
+FETCH_BUDGET = 10   # web_fetch uses per brief: CVSS/KEV/SSVC now come from enrich.py, not page fetches
+SEARCH_BUDGET = 3
+MAX_PAGE_TOKENS = 25_000  # cap on one fetched page; vendor advisories fit, sprawling portals get cut
 MAX_RESUMES = 5   # pause_turn continuations
 
 # USD per million tokens (input, output) - used only for the cost estimate.
 PRICES = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-haiku-5-5": (0.10, 0.50),
     "claude-opus-5": (5.0, 25.0),
     "claude-opus-4-8": (5.0, 25.0),
 }
@@ -84,6 +88,7 @@ class BriefRequest:
     titles: list[str]
     item_count: int = 0
     batch: str = ""  # "50 new advisories covering 50 CVEs: 2 critical, ..."
+    facts: str | None = None  # rendered CVE-record facts; None = look them up in generate()
 
 
 @dataclass
@@ -151,6 +156,7 @@ def build_prompt(req: BriefRequest, env_notes: str = "", template: str | None = 
     t = _fill(t, "advisory_urls", "\n".join(req.urls))
     t = _fill(t, "new_items", "\n".join(f"- {x}" for x in req.titles))
     t = _fill(t, "batch_summary", req.batch)
+    t = _fill(t, "cve_facts", req.facts or "")
     t = _fill(t, "environment_notes", env_notes.strip())
     return t
 
@@ -166,9 +172,13 @@ def generate(req: BriefRequest, *, model: str = DEFAULT_MODEL, effort: str = DEF
 
         client = anthropic.Anthropic(timeout=600, max_retries=2)
 
+    if req.facts is None:
+        cves = enrich.cve_ids(req.titles + req.urls)
+        req.facts = enrich.render(enrich.lookup(cves)) if cves else ""
     tools = [
-        {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": FETCH_BUDGET},
-        {"type": "web_search_20260318", "name": "web_search", "max_uses": 5},
+        {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": FETCH_BUDGET,
+         "max_content_tokens": MAX_PAGE_TOKENS},
+        {"type": "web_search_20260318", "name": "web_search", "max_uses": SEARCH_BUDGET},
     ]
     messages: list[dict[str, Any]] = [{"role": "user", "content": build_prompt(req, env_notes)}]
     result = BriefResult(text="", model=model)
@@ -259,7 +269,7 @@ def manual_command(req: BriefRequest) -> str:
 def run_auto(settings: dict[str, Any], store, findings: list[Finding], channels: list[dict[str, Any]],
              generator=generate) -> BriefSummary:
 
-    from .notify import send_brief, send_text
+    from .notify import send_brief
 
     summary = BriefSummary()
     if not settings.get("enabled"):
@@ -314,23 +324,22 @@ def run_auto(settings: dict[str, Any], store, findings: list[Finding], channels:
             detail = f"{type(err).__name__}: {err}"[:300]
             store.finish_brief(bid, "failed", detail, getattr(err, "cost_usd", None))
             summary.failed[req.vendor] = detail
-            # the reason goes to the run log only; the chat gets a one-line notice
+            # log only: nothing goes to chat channels when a brief can't be produced
             log.error("brief for %s failed: %s", req.vendor, detail)
-            send_text(channels, f"No brief: {req.vendor}",
-                      f"An automatic brief couldn't be produced this run; the alert above still stands. "
-                      f"To retry by hand: `{manual_command(req)}`")
+            log.info("to retry by hand: %s", manual_command(req))
             continue
         store.finish_brief(bid, "generated", f"{res.model}", res.cost_usd)
         summary.generated.append({"vendor": req.vendor, "items": req.item_count, "model": res.model,
                                   "cost_usd": res.cost_usd})
         # brief text goes to chat channels only - never to logs or the (public) state branch
-        log.info("brief for %s generated (%s, ~$%.2f)", req.vendor, res.model, res.cost_usd)
+        log.info("brief for %s generated (%s, ~$%.2f: %d input / %d output tokens, %d fetches, %d searches)",
+                 req.vendor, res.model, res.cost_usd, res.input_tokens, res.output_tokens,
+                 res.web_fetches, res.web_searches)
         send_brief(channels, req.vendor, res)
 
-    if over_limit:
-        lines = [f"Daily brief limit reached ({limit} per 24h). No automatic brief for:"]
-        lines += [f"- {r.vendor}: `{manual_command(r)}`" for r in over_limit]
-        send_text(channels, "Brief limit reached", "\n".join(lines))
+    for r in over_limit:  # log only, like failures
+        log.warning("daily brief limit reached (%d per 24h); no brief for %s. To run by hand: %s",
+                    limit, r.vendor, manual_command(r))
     return summary
 
 

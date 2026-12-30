@@ -95,18 +95,25 @@ def test_good_brief_with_unverified_note_passes():
     assert r.text == text
 
 
-def test_failed_brief_notice_has_no_error_detail(tmp_path, monkeypatch):
+def test_failed_or_over_limit_brief_sends_nothing_to_chat(tmp_path, monkeypatch, caplog):
     from upstream.store import Store
 
     sent = []
-    monkeypatch.setattr("upstream.notify.send_text", lambda ch, title, md, *a, **k: sent.append(md) or [])
+    monkeypatch.setattr("upstream.notify.send_text", lambda *a, **k: sent.append(a) or [])
 
     def gen(req, **kw):
         raise B.BriefError("model could not write the brief: tool use limit reached", 0.5)
 
-    s = B.run_auto({"enabled": True}, Store(tmp_path / "s.db"), spring_batch(), [], generator=gen)
-    assert "tool use limit" in s.failed["Broadcom / Spring"]          # kept for the run log
-    assert len(sent) == 1 and "tool" not in sent[0] and "python -m upstream brief" in sent[0]
+    other = Source(id="o", name="o", vendor="Other", type="feed", url="u")
+    findings = spring_batch() + [Finding(other, Item(id="1", title="x", link="https://o/1"))]
+    with caplog.at_level("INFO"):
+        s = B.run_auto({"enabled": True, "daily_limit": 1}, Store(tmp_path / "s.db"), findings, [],
+                       generator=gen)
+    assert "tool use limit" in s.failed["Broadcom / Spring"] and s.skipped_limit == ["Other"]
+    assert sent == []
+    log = caplog.text
+    assert "brief for Broadcom / Spring failed" in log and "daily brief limit reached" in log
+    assert log.count("python -m upstream brief") == 2              # retry commands stay in the log
 
 
 def test_brief_footer_has_no_model_or_cost(monkeypatch):

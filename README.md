@@ -163,9 +163,10 @@ When `briefs.enabled` is on and the `ANTHROPIC_API_KEY` secret is set, Upstream 
   - several new CVEs on one advisory page
 - **Per-vendor cooldown** (`vendor_cooldown_hours`, default 12). A vendor that got a brief recently gets no new one, so a rollup that arrives across two runs still gets one brief.
 - **Some sources never get a brief.** CISA KEV (an intel source, not a vendor update) never triggers one, and neither does any source marked `brief: false`.
-- **Hard daily limit** (`daily_limit`, default 5) of API calls per rolling 24 hours. Failed calls count too. Anything over the limit gets a short Slack/Teams note with the exact command to generate the brief by hand.
+- **Hard daily limit** (`daily_limit`, default 5) of API calls per rolling 24 hours. Failed calls count too. Anything over the limit is skipped; the run log names it and gives the exact command to generate the brief by hand.
 - **Large batches are summarised.** The model is given the most severe items first and the batch counts. It opens with "This release fixes N CVEs: x critical, y high…", covers only the critical items (and the most dangerous high ones) in full, and sums up the rest in one line.
-- **Failures don't affect alerts.** Alerts are always sent first. If a brief fails, you get a one-line "No brief" note with the retry command. The reason goes to the run log, not the chat.
+- **Failures don't affect alerts.** Alerts are always sent first. If a brief fails or is over the limit, nothing is posted: Slack/Teams get only the alert. The reason and the retry command go to the run log.
+- **CVE facts are looked up first, for free.** Before calling the API, Upstream reads each CVE's public record (cveawg.mitre.org) for its CVSS score, CISA KEV listing and CISA SSVC assessment, and hands them to the model. The model doesn't open NVD pages or the KEV catalog for those CVEs, which were most of a brief's input tokens. Fetched pages are also capped at 25,000 tokens each.
 - **Errors never appear in a brief.** If the model can't read the advisories, it answers `BRIEF_UNAVAILABLE` and nothing is posted. Output that doesn't start with a brief title, or that talks about tool limits or pages it couldn't open, is also rejected as a failure.
 - **Brief text goes to Slack/Teams only.** It never appears in the Action logs or on the state branch, which are public in a public repo.
   - `status/last-run.json` records only which vendors were briefed and the estimated cost.

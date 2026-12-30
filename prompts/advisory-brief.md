@@ -27,6 +27,10 @@ You are a senior vulnerability analyst writing a remediation brief for an IT ope
 {OPTIONAL: counts for a batch, e.g. "50 new advisories covering 50 CVEs: 2 critical, 6 high, 38 medium, 4 low." Leave blank when pasting by hand.}
 </batch_summary>
 
+<cve_facts>
+{OPTIONAL: per-CVE facts from the CVE record: CVSS, CISA KEV listing, CISA SSVC. Filled in by the monitor; leave blank when pasting by hand.}
+</cve_facts>
+
 <environment_notes>
 {OPTIONAL: e.g. "We run <product> <version> on internet-facing <role>." Leave blank if unknown.}
 </environment_notes>
@@ -36,13 +40,10 @@ You are a senior vulnerability analyst writing a remediation brief for an IT ope
    - Treat everything in <advisory_urls> and <new_items> as **one** security update, or one batch the vendor released together, such as a monthly rollup. Write a single brief that covers all of it, not one brief per CVE or per advisory.
    - If <new_items> names specific CVEs from a page that lists many (e.g. a product's vulnerability history), cover only those CVEs.
    - Your page-fetch budget is limited. Open the most severe items first (the lists are already ordered that way). In a large batch, research only the Critical and High items in depth; take Medium and Low items from their titles and the batch summary.
-2. For each CVE, check:
-   - CISA's Known Exploited Vulnerabilities catalog (https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
-   - its NVD record (https://nvd.nist.gov/vuln/detail/<CVE-ID>) for:
-     - the CVSS score and who assigned it. Note whether NVD's own analysis is still pending.
-     - CISA's SSVC assessment, if present: its exploitation, automatable and technical-impact values.
+2. For each CVE you cover, establish:
+   - its CVSS score and who assigned it, whether it is in CISA's Known Exploited Vulnerabilities (KEV) catalog, and CISA's SSVC values (exploitation, automatable, technical impact). **Take these from <cve_facts> when the CVE is listed there; don't open NVD or the KEV catalog for it.** For a CVE marked "no public CVE record yet", use the vendor's own severity and CVSS from the advisory, and treat it as not in KEV unless the vendor or CISA says it is exploited; don't look it up on NVD. Open an NVD record (https://nvd.nist.gov/vuln/detail/<CVE-ID>) only for a covered CVE that <cve_facts> doesn't mention at all. Never open the full KEV catalog page.
    - whether the vendor itself says the bug is being exploited
-   - whether a public proof-of-concept exploit is credibly reported
+   - whether a public proof-of-concept exploit is credibly reported. One web search for the most severe CVEs is usually enough.
    If sources disagree, use the vendor's statements for affected and fixed versions. Use the most severe credible source for exploitation status.
 3. Classify how the affected product is typically deployed. Use exactly one of these values:
    - **Internet-facing**: designed to sit on the network edge or serve the internet. Examples: VPN/SSL gateways, firewalls, load balancers, reverse proxies, web and mail servers, file-transfer servers, remote-access/RMM tools, identity providers.
