@@ -1,12 +1,14 @@
 {
-  "last_run": "2026-12-30T23:43:27+00:00",
+  "last_run": "2026-12-31T06:42:15+00:00",
   "status": "ok",
-  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/52864193968",
+  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/52917516486",
   "sources_checked": 61,
   "sources_skipped": 0,
   "new_items": 0,
   "baselined": [],
-  "source_errors": {},
+  "source_errors": {
+    "broadcom-symantec": "ConnectionError: HTTPSConnectionPool(host='support.broadcom.com', port=443): Max retries exceeded with url: /web/ecx/security-advisory/-/securityadvisory/getSecurityAdvisoryList (Caused by ReadTimeoutError(\"HTTPSConnectionPool(host='support.broadcom.com', port=443): Read timed out. (read timeout=30)\"))"
+  },
   "health_events": [],
   "notify_errors": [],
   "briefs": null
