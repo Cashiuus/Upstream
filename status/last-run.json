@@ -1,15 +1,22 @@
 {
-  "last_run": "2026-12-31T15:25:40+00:00",
+  "last_run": "2026-12-31T21:55:13+00:00",
   "status": "ok",
-  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/52990019653",
+  "run_url": "https://github.com/Cashiuus/Upstream/actions/runs/53044400630",
   "sources_checked": 61,
   "sources_skipped": 0,
-  "new_items": 0,
+  "new_items": 1,
   "baselined": [],
   "source_errors": {
-    "broadcom-vmware": "ConnectionError: HTTPSConnectionPool(host='support.broadcom.com', port=443): Max retries exceeded with url: /web/ecx/security-advisory/-/securityadvisory/getSecurityAdvisoryList (Caused by ReadTimeoutError(\"HTTPSConnectionPool(host='support.broadcom.com', port=443): Read timed out. (read timeout=30)\"))"
+    "joomla": "ExtractionError: not a parseable feed: <unknown>:94:2: mismatched tag"
   },
   "health_events": [],
   "notify_errors": [],
-  "briefs": null
+  "briefs": {
+    "generated": [],
+    "failed": {},
+    "skipped_daily_limit": [],
+    "skipped_cooldown": [],
+    "disabled_reason": "",
+    "estimated_cost_usd": 0
+  }
 }
